@@ -1,164 +1,149 @@
-# 📊 Panduan Sumber Data Resmi untuk Proyek WebGIS
+# 📊 Panduan Sumber Data untuk PostGIS
 
-Dokumen ini berisi daftar portal dan sumber data resmi yang dapat digunakan mahasiswa untuk mengumpulkan data spasial dalam proyek WebGIS.
+Dokumen ini berisi daftar sumber data resmi beserta **cara import ke PostgreSQL/PostGIS**.
 
 ---
 
-## 🇮🇩 Portal Data Nasional Indonesia
+## 🗄️ Format Data yang Didukung PostGIS
+
+| Format | Extension | Import Tool | Langsung ke DB? |
+|--------|-----------|-------------|-----------------|
+| **SQL/WKT** | .sql | psql | ✅ Ya |
+| **GeoJSON** | .geojson | ogr2ogr | ✅ Ya |
+| **Shapefile** | .shp | shp2pgsql / ogr2ogr | ✅ Ya |
+| **CSV + Koordinat** | .csv | COPY + ST_MakePoint | ✅ Ya |
+| **GeoPackage** | .gpkg | ogr2ogr | ✅ Ya |
+| **KML/KMZ** | .kml | ogr2ogr | ⚠️ Perlu konversi |
+| **GPX** | .gpx | ogr2ogr | ⚠️ Perlu konversi |
+| **OSM/PBF** | .osm, .pbf | osm2pgsql | ⚠️ Perlu konversi |
+
+---
+
+## 🇮🇩 Sumber Data Resmi Indonesia
 
 ### 1. INA-Geoportal (Badan Informasi Geospasial)
 
-**URL:** https://tanahair.indonesia.go.id/portal-web
+**URL:** https://tanahair.indonesia.go.id/portal-web/unduh
 
-**Deskripsi:** Portal geospasial nasional yang dikelola oleh Badan Informasi Geospasial (BIG). Menyediakan akses terbuka terhadap data geospasial yang akurat dan terpercaya.
+**Format Download:** Shapefile (.shp)
 
-**Data yang tersedia:**
-- Peta Rupa Bumi Indonesia (RBI) skala 1:25.000 dan 1:50.000
+**Data Tersedia:**
+- Peta RBI (Rupa Bumi Indonesia) 1:25.000 dan 1:50.000
 - Batas administrasi (provinsi, kabupaten, kecamatan, desa)
-- Data tematik (transportasi, hidrologi, tutupan lahan)
-- DEM (Digital Elevation Model)
-- Citra satelit
+- Jaringan jalan, sungai, bangunan
+- Tutupan lahan
 
-**Format:** Shapefile (SHP), GeoJSON, GeoTIFF
+**Import ke PostGIS:**
+```bash
+# Menggunakan shp2pgsql
+shp2pgsql -s 4326 -I -W UTF-8 BATAS_DESA_AR.shp public.batas_desa | psql -d sig_parkir
 
-**Cara akses:**
-1. Buka https://tanahair.indonesia.go.id/portal-web/unduh
-2. Daftar akun (gratis)
-3. Pilih kategori data (RBI per Wilayah)
-4. Unduh data sesuai kebutuhan
-
-**Tips:** Data RBI sangat cocok untuk peta dasar dan batas administrasi.
-
----
-
-### 2. Satu Data Indonesia (data.go.id)
-
-**URL:** https://data.go.id
-
-**Deskripsi:** Portal data terbuka nasional yang mengintegrasikan data dari berbagai kementerian dan lembaga pemerintah.
-
-**Data yang tersedia:**
-- Dataset statistik dari berbagai sektor
-- Data kependudukan
-- Data infrastruktur
-- Data ekonomi dan sosial
-
-**Format:** CSV, JSON, XLS
+# Menggunakan ogr2ogr
+ogr2ogr -f "PostgreSQL" PG:"host=localhost dbname=sig_parkir user=postgres password=xxx" \
+    BATAS_DESA_AR.shp -nln batas_desa -lco GEOMETRY_NAME=geom
+```
 
 ---
 
-### 3. Badan Pusat Statistik (BPS)
-
-**URL:** https://www.bps.go.id
-
-**Deskripsi:** Sumber data statistik resmi Indonesia.
-
-**Data yang tersedia:**
-- Data kependudukan per wilayah
-- Data ekonomi (PDRB, inflasi)
-- Data infrastruktur
-- Data sosial dan kesehatan
-
-**Untuk Lampung:** https://lampung.bps.go.id
-
-**Tips:** Data BPS sangat cocok untuk atribut non-spasial yang akan digabungkan dengan data GIS.
-
----
-
-## 🗺️ Portal Data Provinsi Lampung
-
-### 4. Satu Data Lampung (Open Data)
+### 2. Satu Data Lampung
 
 **URL:** https://opendata.lampungprov.go.id
 
-**Deskripsi:** Portal data terbuka resmi Provinsi Lampung yang menyediakan akses transparan terhadap data pemerintah daerah.
+**Format Download:** CSV, JSON, XLS
 
-**Data yang tersedia:**
-- Data pembangunan daerah
-- Data ekonomi dan industri
-- Data kesehatan dan pendidikan
-- Data infrastruktur
-- Data lingkungan
+**Import CSV dengan Koordinat:**
+```sql
+-- 1. Buat tabel staging
+CREATE TABLE staging_poi (
+    nama VARCHAR(255),
+    alamat TEXT,
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION
+);
 
-**Tips:** Cari dataset dengan kata kunci sesuai tema proyek.
+-- 2. Import CSV
+COPY staging_poi FROM '/path/to/data.csv' WITH CSV HEADER;
+
+-- 3. Konversi ke tabel dengan geometry
+CREATE TABLE poi AS
+SELECT 
+    nama,
+    alamat,
+    ST_SetSRID(ST_MakePoint(longitude, latitude), 4326) AS geom
+FROM staging_poi;
+
+-- 4. Buat spatial index
+CREATE INDEX idx_poi_geom ON poi USING GIST(geom);
+```
 
 ---
 
-### 5. Geoportal Provinsi Lampung
+### 3. Geoportal Provinsi Lampung
 
 **URL:** https://geoportal.lampungprov.go.id
 
-**Deskripsi:** WebGIS Perencanaan Provinsi Lampung yang menyediakan informasi spasial komprehensif untuk perencanaan wilayah.
+**Format:** WMS/WFS Services (untuk referensi/digitasi)
 
-**Data yang tersedia:**
-- Fasilitas pendidikan
-- Fasilitas kesehatan
-- Batas wilayah administrasi
-- Data infrastruktur
-- Data transportasi
-
-**Tips:** Bisa digunakan untuk referensi dan digitasi data.
+**Cara Akses via QGIS:**
+1. Buka QGIS → Layer → Add Layer → Add WMS/WMTS Layer
+2. Masukkan URL service
+3. Digitasi manual atau export ke format lain
 
 ---
 
-### 6. Satu Data Lampung (Portal Baru)
+### 4. BPS Lampung
 
-**URL:** https://data.lampungprov.go.id
+**URL:** https://lampung.bps.go.id
 
-**Deskripsi:** Platform visualisasi data terintegrasi untuk pengambilan kebijakan berbasis data.
+**Format Download:** XLS, CSV
 
-**Fitur:**
-- Visualisasi data interaktif
-- Dataset terbuka dari OPD Lampung
-- Perencanaan berbasis peta
+**Import untuk Data Atribut:**
+```sql
+-- Data statistik (non-spasial) bisa di-join dengan tabel spasial
+CREATE TABLE statistik_kecamatan (
+    kode_kecamatan VARCHAR(10) PRIMARY KEY,
+    nama_kecamatan VARCHAR(100),
+    jumlah_penduduk INTEGER,
+    luas_km2 DECIMAL(10,2)
+);
+
+COPY statistik_kecamatan FROM '/path/to/statistik.csv' WITH CSV HEADER;
+
+-- Join dengan tabel spasial
+SELECT w.*, s.jumlah_penduduk
+FROM wilayah w
+JOIN statistik_kecamatan s ON w.kode = s.kode_kecamatan;
+```
 
 ---
 
-## 🌍 Sumber Data Global / Open Source
+## 🌍 Sumber Data Open Source
 
-### 7. OpenStreetMap (OSM)
+### 5. OpenStreetMap via Overpass Turbo
 
-**URL Utama:** https://www.openstreetmap.org
-
-**Deskripsi:** Peta kolaboratif dunia yang bersifat terbuka. Data dapat digunakan secara gratis dengan atribusi.
-
-**Cara mengunduh data OSM:**
-
-#### A. Export Langsung (Area Kecil)
-1. Buka https://www.openstreetmap.org
-2. Zoom ke area yang diinginkan
-3. Klik "Export" di kiri atas
-4. Pilih area dengan "Manually select a different area"
-5. Klik "Export"
-
-**Batasan:** Maksimal 0.25 x 0.25 derajat koordinat
-
-#### B. Overpass Turbo (Recommended)
 **URL:** https://overpass-turbo.eu
 
-**Keunggulan:** Bisa filter data spesifik (hanya parkir, hanya rumah sakit, dll)
+**Format Export:** GeoJSON (recommended), GPX, KML
 
-**Contoh Query untuk Parkir di Bandar Lampung:**
+**Query Contoh - Parkir di Bandar Lampung:**
 ```
 [out:json][timeout:60];
 area["name"="Bandar Lampung"]->.searchArea;
 (
   node["amenity"="parking"](area.searchArea);
   way["amenity"="parking"](area.searchArea);
-  relation["amenity"="parking"](area.searchArea);
 );
 out body;
 >;
 out skel qt;
 ```
 
-**Contoh Query untuk Fasilitas Kesehatan:**
+**Query Contoh - Rumah Sakit:**
 ```
 [out:json][timeout:60];
 area["name"="Bandar Lampung"]->.searchArea;
 (
   node["amenity"="hospital"](area.searchArea);
-  node["amenity"="clinic"](area.searchArea);
   way["amenity"="hospital"](area.searchArea);
 );
 out body;
@@ -166,210 +151,310 @@ out body;
 out skel qt;
 ```
 
-**Export Format:** GeoJSON, GPX, KML, OSM XML
+**Query Contoh - Terminal & Stasiun:**
+```
+[out:json][timeout:60];
+area["name"="Bandar Lampung"]->.searchArea;
+(
+  node["amenity"="bus_station"](area.searchArea);
+  node["railway"="station"](area.searchArea);
+  node["aeroway"="aerodrome"](area.searchArea);
+);
+out body;
+>;
+out skel qt;
+```
 
-#### C. Geofabrik (Data Besar)
+**Langkah Export:**
+1. Jalankan query di Overpass Turbo
+2. Klik **Export** → **Download as GeoJSON**
+3. Import ke PostGIS (lihat bagian Konversi)
+
+---
+
+### 6. Geofabrik (OSM Extract Indonesia)
+
 **URL:** https://download.geofabrik.de/asia/indonesia.html
 
-**Deskripsi:** Menyediakan extract OSM per negara/region dalam format siap pakai.
+**Format Download:** Shapefile, OSM PBF
 
-**Download untuk Indonesia:** https://download.geofabrik.de/asia/indonesia-latest.osm.pbf
+**Import Shapefile:**
+```bash
+# Download dan extract
+wget https://download.geofabrik.de/asia/indonesia-latest-free.shp.zip
+unzip indonesia-latest-free.shp.zip
 
-**Format:** Shapefile, OSM PBF
-
-#### D. BBBike Extract
-**URL:** https://extract.bbbike.org
-
-**Deskripsi:** Layanan extract OSM custom dengan area bebas pilih.
-
-**Format output:** Shapefile, GeoJSON, PBF, Garmin, dan lainnya
-
----
-
-### 8. Google Places API
-
-**URL:** https://developers.google.com/maps/documentation/places/web-service
-
-**Deskripsi:** API untuk mendapatkan data POI (Point of Interest) dengan informasi lengkap.
-
-**Data yang tersedia:**
-- Nama tempat
-- Alamat lengkap
-- Koordinat (lat, lng)
-- Rating dan review
-- Jam operasional
-- Foto
-
-**Cara akses:**
-1. Buat project di Google Cloud Console
-2. Enable Places API
-3. Generate API Key
-4. Gunakan Nearby Search atau Text Search
-
-**Contoh Request:**
-```
-https://maps.googleapis.com/maps/api/place/textsearch/json?query=parkir+mall+bandar+lampung&key=YOUR_API_KEY
+# Import layer tertentu
+shp2pgsql -s 4326 -I gis_osm_pois_free_1.shp public.osm_pois | psql -d sig_parkir
 ```
 
-**Catatan:** Ada quota gratis per bulan, cocok untuk proyek akademis.
+**Import OSM PBF (untuk data lengkap):**
+```bash
+# Install osm2pgsql
+sudo apt install osm2pgsql
 
----
+# Download data
+wget https://download.geofabrik.de/asia/indonesia-latest.osm.pbf
 
-### 9. Natural Earth Data
-
-**URL:** https://www.naturalearthdata.com
-
-**Deskripsi:** Data vektor dan raster skala kecil untuk peta dunia.
-
-**Data yang tersedia:**
-- Batas negara
-- Garis pantai
-- Sungai dan danau
-- Relief dan batimetri
-
-**Format:** Shapefile, GeoTIFF
-
----
-
-### 10. USGS Earth Explorer
-
-**URL:** https://earthexplorer.usgs.gov
-
-**Deskripsi:** Sumber citra satelit gratis (Landsat, SRTM DEM).
-
-**Data yang tersedia:**
-- Citra Landsat (30m resolution)
-- SRTM DEM (30m resolution)
-- ASTER DEM
-
----
-
-### 11. Copernicus Open Access Hub
-
-**URL:** https://scihub.copernicus.eu
-
-**Deskripsi:** Citra satelit Sentinel dari European Space Agency.
-
-**Data yang tersedia:**
-- Sentinel-2 (10m multispectral)
-- Sentinel-1 (SAR)
-
----
-
-## 📍 API untuk Geocoding & POI
-
-### 12. Nominatim (OpenStreetMap Geocoding)
-
-**URL:** https://nominatim.openstreetmap.org
-
-**Deskripsi:** Layanan geocoding gratis berbasis OSM.
-
-**Contoh Request:**
-```
-https://nominatim.openstreetmap.org/search?q=Mall+Boemi+Kedaton,+Bandar+Lampung&format=json
+# Import (butuh RAM besar untuk Indonesia penuh)
+osm2pgsql -d sig_parkir -U postgres -H localhost \
+    --create --slim -G --hstore \
+    indonesia-latest.osm.pbf
 ```
 
-**Output:** Koordinat dan informasi alamat
-
 ---
 
-### 13. Mapbox Geocoding API
+### 7. Google Places API
 
-**URL:** https://docs.mapbox.com/api/search/geocoding/
+**URL:** https://developers.google.com/maps/documentation/places
 
-**Deskripsi:** Geocoding dengan akurasi tinggi.
+**Format Output:** JSON
 
-**Free tier:** 100,000 requests/bulan
+**Cara Mendapatkan Data:**
+```python
+import requests
+import json
 
----
+API_KEY = "YOUR_API_KEY"
+url = f"https://maps.googleapis.com/maps/api/place/textsearch/json"
+params = {
+    "query": "parkir mall bandar lampung",
+    "key": API_KEY
+}
 
-## 📱 Pengumpulan Data Lapangan
+response = requests.get(url, params=params)
+data = response.json()
 
-### 14. KoBoToolbox
-
-**URL:** https://www.kobotoolbox.org
-
-**Deskripsi:** Platform survey mobile gratis untuk pengumpulan data lapangan.
-
-**Fitur:**
-- Form builder drag-and-drop
-- Offline data collection
-- GPS capture
-- Photo capture
-
-**Cocok untuk:** Validasi data lapangan, survey tambahan
-
----
-
-### 15. ODK (Open Data Kit)
-
-**URL:** https://getodk.org
-
-**Deskripsi:** Tools open source untuk pengumpulan data mobile.
-
-**Fitur:**
-- Custom forms
-- GPS tracking
-- Offline capable
-
----
-
-## 🔄 Tips Integrasi Data
-
-### Workflow yang Disarankan
-
-```
-1. Peta Dasar (Base Map)
-   └── INA-Geoportal: Batas administrasi
-   └── OpenStreetMap: Jaringan jalan
-
-2. Data Tematik Utama
-   └── Google Places API: POI dengan rating
-   └── OSM Overpass: Filter spesifik
-   └── Survey lapangan: Validasi
-
-3. Data Pendukung
-   └── BPS: Statistik kependudukan
-   └── Satu Data Lampung: Data pemerintah
-   
-4. Data Tambahan
-   └── USGS/Copernicus: Citra satelit (jika perlu)
-   └── Natural Earth: Konteks regional
+# Simpan ke file
+with open("parkir_google.json", "w") as f:
+    json.dump(data, f)
 ```
 
-### Checklist Sebelum Menggunakan Data
+**Konversi JSON ke SQL:**
+```python
+import json
 
-- [ ] Periksa lisensi data (boleh digunakan untuk akademis?)
-- [ ] Catat sumber dan tanggal akses
-- [ ] Verifikasi akurasi koordinat
-- [ ] Konversi ke sistem proyeksi yang konsisten (EPSG:4326)
-- [ ] Bersihkan data (hapus duplikat, isi yang kosong)
+with open("parkir_google.json") as f:
+    data = json.load(f)
 
----
-
-## 📚 Referensi Tambahan
-
-### Tutorial QGIS
-- https://docs.qgis.org/latest/en/docs/training_manual/
-
-### Tutorial PostGIS
-- https://postgis.net/workshops/postgis-intro/
-
-### Learning OSM
-- https://learnosm.org/id/
-
-### Overpass API Language
-- https://wiki.openstreetmap.org/wiki/Overpass_API/Language_Guide
+with open("parkir_google.sql", "w") as sql:
+    for place in data.get("results", []):
+        nama = place["name"].replace("'", "''")
+        alamat = place.get("formatted_address", "").replace("'", "''")
+        lat = place["geometry"]["location"]["lat"]
+        lng = place["geometry"]["location"]["lng"]
+        rating = place.get("rating", "NULL")
+        
+        sql.write(f"""
+INSERT INTO parkir (nama, alamat, rating, geom)
+VALUES ('{nama}', '{alamat}', {rating}, 
+        ST_SetSRID(ST_MakePoint({lng}, {lat}), 4326));
+""")
+```
 
 ---
 
-## ⚠️ Catatan Penting
+## 🔧 Panduan Konversi Format
 
-1. **Selalu cantumkan sumber data** dalam dokumentasi proyek
-2. **Perhatikan lisensi** - mayoritas data pemerintah Indonesia bebas digunakan untuk keperluan non-komersial/akademis
-3. **Data OSM** menggunakan lisensi ODbL - wajib atribusi
-4. **Google Places API** memiliki Terms of Service yang harus dipatuhi
-5. **Validasi data** sebelum digunakan - tidak semua data di internet akurat
+### GeoJSON → PostGIS
+
+**Menggunakan ogr2ogr (GDAL):**
+```bash
+# Install GDAL
+sudo apt install gdal-bin
+
+# Import GeoJSON
+ogr2ogr -f "PostgreSQL" \
+    PG:"host=localhost dbname=sig_parkir user=postgres password=postgres123" \
+    data.geojson \
+    -nln nama_tabel \
+    -lco GEOMETRY_NAME=geom \
+    -lco FID=id
+```
+
+**Menggunakan Python + psycopg2:**
+```python
+import json
+import psycopg2
+
+# Baca GeoJSON
+with open("data.geojson") as f:
+    geojson = json.load(f)
+
+# Koneksi database
+conn = psycopg2.connect(
+    host="localhost",
+    database="sig_parkir",
+    user="postgres",
+    password="postgres123"
+)
+cur = conn.cursor()
+
+# Insert setiap feature
+for feature in geojson["features"]:
+    props = feature["properties"]
+    geom_json = json.dumps(feature["geometry"])
+    
+    cur.execute("""
+        INSERT INTO parkir (nama, geom)
+        VALUES (%s, ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))
+    """, (props.get("name"), geom_json))
+
+conn.commit()
+cur.close()
+conn.close()
+```
+
+---
+
+### Shapefile → PostGIS
+
+**Menggunakan shp2pgsql:**
+```bash
+# Opsi umum:
+# -s SRID    : Set SRID (4326 untuk WGS84)
+# -I         : Buat spatial index
+# -W UTF-8   : Encoding karakter
+# -a         : Append ke tabel existing
+# -d         : Drop dan create ulang tabel
+
+# Contoh: Import dengan create tabel baru
+shp2pgsql -s 4326 -I -W UTF-8 batas_kecamatan.shp public.wilayah | psql -d sig_parkir -U postgres
+
+# Contoh: Append ke tabel existing
+shp2pgsql -s 4326 -a -W UTF-8 data_tambahan.shp public.wilayah | psql -d sig_parkir -U postgres
+```
+
+**Menggunakan ogr2ogr:**
+```bash
+ogr2ogr -f "PostgreSQL" \
+    PG:"host=localhost dbname=sig_parkir user=postgres password=postgres123" \
+    batas_kecamatan.shp \
+    -nln wilayah \
+    -nlt MULTIPOLYGON \
+    -lco GEOMETRY_NAME=geom
+```
+
+---
+
+### CSV dengan Koordinat → PostGIS
+
+**Format CSV yang Diharapkan:**
+```csv
+nama,alamat,latitude,longitude,tipe
+Mall Boemi Kedaton,Jl. Teuku Umar,-5.3821986,105.2599041,mall
+RSUD Abdul Moeloek,Jl. Dr. Rivai,-5.403039,105.258434,rumah_sakit
+```
+
+**Import Langsung dengan SQL:**
+```sql
+-- 1. Buat tabel dengan geometry
+CREATE TABLE parkir_import (
+    id SERIAL PRIMARY KEY,
+    nama VARCHAR(255),
+    alamat TEXT,
+    tipe VARCHAR(50),
+    geom GEOMETRY(Point, 4326)
+);
+
+-- 2. Buat tabel staging
+CREATE TEMP TABLE staging (
+    nama VARCHAR(255),
+    alamat TEXT,
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
+    tipe VARCHAR(50)
+);
+
+-- 3. Import CSV
+COPY staging FROM '/path/to/data.csv' WITH CSV HEADER;
+
+-- 4. Insert ke tabel utama dengan konversi geometry
+INSERT INTO parkir_import (nama, alamat, tipe, geom)
+SELECT 
+    nama,
+    alamat,
+    tipe,
+    ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)
+FROM staging;
+
+-- 5. Buat index
+CREATE INDEX idx_parkir_import_geom ON parkir_import USING GIST(geom);
+```
+
+---
+
+### KML/KMZ → PostGIS
+
+```bash
+# KML langsung
+ogr2ogr -f "PostgreSQL" \
+    PG:"host=localhost dbname=sig_parkir user=postgres password=postgres123" \
+    data.kml \
+    -nln nama_tabel
+
+# KMZ (extract dulu)
+unzip data.kmz -d extracted/
+ogr2ogr -f "PostgreSQL" \
+    PG:"host=localhost dbname=sig_parkir user=postgres password=postgres123" \
+    extracted/doc.kml \
+    -nln nama_tabel
+```
+
+---
+
+### GPX → PostGIS
+
+```bash
+ogr2ogr -f "PostgreSQL" \
+    PG:"host=localhost dbname=sig_parkir user=postgres password=postgres123" \
+    track.gpx \
+    -nln gps_tracks
+```
+
+---
+
+## 📋 Checklist Import Data
+
+- [ ] Pastikan SRID konsisten (gunakan EPSG:4326 / WGS84)
+- [ ] Buat spatial index setelah import: `CREATE INDEX idx_geom ON table USING GIST(geom);`
+- [ ] Verifikasi data: `SELECT ST_IsValid(geom) FROM table;`
+- [ ] Cek extent data: `SELECT ST_Extent(geom) FROM table;`
+- [ ] Hapus geometry invalid: `DELETE FROM table WHERE NOT ST_IsValid(geom);`
+- [ ] Catat sumber dan tanggal akses data
+
+---
+
+## 🔗 Tools yang Diperlukan
+
+### Instalasi di Ubuntu/Debian
+```bash
+# GDAL (ogr2ogr)
+sudo apt install gdal-bin
+
+# PostGIS tools (shp2pgsql)
+sudo apt install postgis
+
+# osm2pgsql (untuk OSM data)
+sudo apt install osm2pgsql
+
+# Python libraries
+pip install psycopg2-binary geopandas fiona shapely
+```
+
+### Instalasi di Windows
+- **GDAL:** Download dari https://www.gisinternals.com/release.php
+- **QGIS:** Sudah termasuk GDAL (gunakan OSGeo4W Shell)
+- **PostGIS:** Install bersama PostgreSQL dari https://postgis.net/install/
+
+---
+
+## 📚 Referensi
+
+- PostGIS Documentation: https://postgis.net/docs/
+- GDAL/OGR Formats: https://gdal.org/drivers/vector/
+- shp2pgsql Manual: https://postgis.net/docs/using_postgis_dbmanagement.html#shp2pgsql_usage
+- Overpass API: https://wiki.openstreetmap.org/wiki/Overpass_API
 
 ---
 
